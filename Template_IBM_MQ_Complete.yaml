@@ -1,0 +1,486 @@
+zabbix_export:
+  version: '7.4'
+  template_groups:
+    - uuid: 9f0010e0db6f496284e0560778636204
+      name: 'Templates/Middleware'
+  templates:
+    - uuid: 637ac649517245489c5a691d356bdc4d
+      template: 'IBM MQ by Script'
+      name: 'IBM MQ by Script'
+      description: |
+        IBM MQ 监控模板
+        
+        功能特性：
+        - 自动发现所有队列管理器和队列组合
+        - 监控队列深度、最大深度、输入输出进程数
+        - 监控队列管理器状态、通道状态
+        - 队列深度告警（基于百分比）
+        - 队列管理器状态异常告警
+        
+        脚本要求：
+        - /etc/zabbix/scripts/ibm-mq/ibm_mq_discovery.sh
+        - /etc/zabbix/scripts/ibm-mq/ibm_mq_metric.sh
+        
+        版本：1.0
+        作者：Zabbix学习项目
+        日期：2025-10-22
+      vendor:
+        name: Custom
+        version: 7.4-0
+      groups:
+        - name: 'Templates/Middleware'
+      items:
+        - uuid: 2a09d186e85f4b50a8cc6593dd840cbd
+          name: 'IBM MQ: Service availability'
+          type: SIMPLE
+          key: 'net.tcp.service[tcp,,1414]'
+          delay: 1m
+          history: 7d
+          tags:
+            - tag: component
+              value: health
+          triggers:
+            - uuid: 92e720a2b8bb460ea2b4e0950a6d62e4
+              expression: 'last(/IBM MQ by Script/net.tcp.service[tcp,,1414])=0'
+              name: 'IBM MQ: Service is down'
+              priority: HIGH
+              description: 'IBM MQ 服务端口 1414 无法访问'
+              manual_close: 'YES'
+              tags:
+                - tag: scope
+                  value: availability
+      discovery_rules:
+        - uuid: 39a69a19a17c4d82bf43692598dd258a
+          name: 'IBM MQ Queue Manager Discovery'
+          key: ibm.mq.qmgr.discovery
+          delay: 10m
+          lifetime: 30d
+          description: |
+            发现所有队列管理器
+            返回宏：
+            - {#QMGR.NAME} - 队列管理器名称
+            - {#QMGR.STATUS} - 队列管理器状态
+          item_prototypes:
+            - uuid: bc7ec6dd466844aca0ab215f7a98e234
+              name: 'Queue Manager [{#QMGR.NAME}]: Status'
+              key: 'ibm.mq.qmgr.metric[{#QMGR.NAME},STATUS]'
+              delay: 1m
+              history: 7d
+              trends: 90d
+              valuemap:
+                name: 'IBM MQ QMgr Status'
+              description: '队列管理器状态：1=Running, 0=其他'
+              tags:
+                - tag: component
+                  value: qmgr
+                - tag: qmgr
+                  value: '{#QMGR.NAME}'
+            - uuid: c985e2e559704158ba29b9987dc0fc6c
+              name: 'Queue Manager [{#QMGR.NAME}]: Running channels'
+              key: 'ibm.mq.qmgr.metric[{#QMGR.NAME},CHANNELS_RUNNING]'
+              delay: 1m
+              history: 7d
+              trends: 90d
+              description: '运行中的通道数量'
+              tags:
+                - tag: component
+                  value: qmgr
+                - tag: qmgr
+                  value: '{#QMGR.NAME}'
+            - uuid: 9cc8199eff6a437095bf4d77c8ad95c0
+              name: 'Queue Manager [{#QMGR.NAME}]: Inactive channels'
+              key: 'ibm.mq.qmgr.metric[{#QMGR.NAME},CHANNELS_INACTIVE]'
+              delay: 1m
+              history: 7d
+              trends: 90d
+              description: '非活动通道数量'
+              tags:
+                - tag: component
+                  value: qmgr
+                - tag: qmgr
+                  value: '{#QMGR.NAME}'
+          trigger_prototypes:
+            - uuid: 0dbdd3f75c7d4cffb63290a2ab9bb49a
+              expression: 'last(/IBM MQ by Script/ibm.mq.qmgr.metric[{#QMGR.NAME},STATUS])=0'
+              name: 'Queue Manager [{#QMGR.NAME}]: Queue Manager is down'
+              priority: DISASTER
+              description: '队列管理器未运行'
+              manual_close: 'YES'
+              tags:
+                - tag: scope
+                  value: availability
+          graph_prototypes:
+            - uuid: ced5d853080c4faaa7af03281689c88d
+              name: 'Queue Manager [{#QMGR.NAME}]: Channel statistics'
+              width: '600'
+              height: '300'
+              graph_items:
+                - color: 199C0D
+                  item:
+                    host: 'IBM MQ by Script'
+                    key: 'ibm.mq.qmgr.metric[{#QMGR.NAME},CHANNELS_RUNNING]'
+                - sortorder: '1'
+                  color: F63100
+                  item:
+                    host: 'IBM MQ by Script'
+                    key: 'ibm.mq.qmgr.metric[{#QMGR.NAME},CHANNELS_INACTIVE]'
+
+        - uuid: 79298b0753c14e9e937fa2130be63f63
+          name: 'IBM MQ Queue Discovery (All Queues)'
+          key: ibm.mq.queue.discovery.all
+          delay: 5m
+          lifetime: 7d
+          description: |
+            发现所有队列管理器和队列的组合
+            返回宏：
+            - {#QMGR.NAME} - 队列管理器名称
+            - {#QMGR.STATUS} - 队列管理器状态
+            - {#QUEUE.NAME} - 队列名称
+            - {#QUEUE.MAXDEPTH} - 队列最大深度
+          item_prototypes:
+            - uuid: 59c2c7bff8f44ea89389c55358b069af
+              name: 'Queue [{#QMGR.NAME}:{#QUEUE.NAME}]: Current depth'
+              key: 'ibm.mq.queue.metric[{#QMGR.NAME},{#QUEUE.NAME},CURDEPTH]'
+              delay: 1m
+              history: 7d
+              trends: 90d
+              description: '队列当前深度 - 队列中的消息数量'
+              tags:
+                - tag: component
+                  value: queue
+                - tag: qmgr
+                  value: '{#QMGR.NAME}'
+                - tag: queue
+                  value: '{#QUEUE.NAME}'
+            - uuid: ea1e143bce784f369eb7723692387dec
+              name: 'Queue [{#QMGR.NAME}:{#QUEUE.NAME}]: Maximum depth'
+              key: 'ibm.mq.queue.metric[{#QMGR.NAME},{#QUEUE.NAME},MAXDEPTH]'
+              delay: 5m
+              history: 7d
+              trends: 90d
+              description: '队列最大深度 - 队列容量'
+              tags:
+                - tag: component
+                  value: queue
+                - tag: qmgr
+                  value: '{#QMGR.NAME}'
+                - tag: queue
+                  value: '{#QUEUE.NAME}'
+            - uuid: 9e9c0cf980a5434aa5702c51a7684ad4
+              name: 'Queue [{#QMGR.NAME}:{#QUEUE.NAME}]: Input processes'
+              key: 'ibm.mq.queue.metric[{#QMGR.NAME},{#QUEUE.NAME},IPPROCS]'
+              delay: 1m
+              history: 7d
+              trends: 90d
+              description: '输入进程数 - 正在写入消息的进程数'
+              tags:
+                - tag: component
+                  value: queue
+                - tag: qmgr
+                  value: '{#QMGR.NAME}'
+                - tag: queue
+                  value: '{#QUEUE.NAME}'
+            - uuid: 10475ae6695b4f16ab986d63fae9cc06
+              name: 'Queue [{#QMGR.NAME}:{#QUEUE.NAME}]: Output processes'
+              key: 'ibm.mq.queue.metric[{#QMGR.NAME},{#QUEUE.NAME},OPPROCS]'
+              delay: 1m
+              history: 7d
+              trends: 90d
+              description: '输出进程数 - 正在读取消息的进程数'
+              tags:
+                - tag: component
+                  value: queue
+                - tag: qmgr
+                  value: '{#QMGR.NAME}'
+                - tag: queue
+                  value: '{#QUEUE.NAME}'
+            - uuid: 428452be211a4f1ea001aff9471bcea0
+              name: 'Queue [{#QMGR.NAME}:{#QUEUE.NAME}]: Queue status'
+              key: 'ibm.mq.queue.status[{#QMGR.NAME},{#QUEUE.NAME}]'
+              delay: 1m
+              history: 7d
+              trends: 90d
+              valuemap:
+                name: 'IBM MQ Queue Status'
+              description: '队列状态：1=正常可用(GET和PUT都启用), 0=不可用'
+              tags:
+                - tag: component
+                  value: queue
+                - tag: qmgr
+                  value: '{#QMGR.NAME}'
+                - tag: queue
+                  value: '{#QUEUE.NAME}'
+            - uuid: 4458245ab9564185b591c8ebb2747f37
+              name: 'Queue [{#QMGR.NAME}:{#QUEUE.NAME}]: Usage percentage'
+              type: CALCULATED
+              key: 'ibm.mq.queue.usage.percent[{#QMGR.NAME},{#QUEUE.NAME}]'
+              delay: 1m
+              history: 7d
+              trends: 90d
+              value_type: FLOAT
+              units: '%'
+              params: '(last(//ibm.mq.queue.metric[{#QMGR.NAME},{#QUEUE.NAME},CURDEPTH]) / last(//ibm.mq.queue.metric[{#QMGR.NAME},{#QUEUE.NAME},MAXDEPTH])) * 100'
+              description: '队列使用率百分比'
+              tags:
+                - tag: component
+                  value: queue
+                - tag: qmgr
+                  value: '{#QMGR.NAME}'
+                - tag: queue
+                  value: '{#QUEUE.NAME}'
+          trigger_prototypes:
+            - uuid: e758108368ac45799a43a093c206890e
+              expression: 'last(/IBM MQ by Script/ibm.mq.queue.usage.percent[{#QMGR.NAME},{#QUEUE.NAME}])>{$IBM.MQ.QUEUE.USAGE.CRIT:"{#QUEUE.NAME}"}'
+              name: 'Queue [{#QMGR.NAME}:{#QUEUE.NAME}]: Queue usage is critically high'
+              event_name: 'Queue [{#QMGR.NAME}:{#QUEUE.NAME}]: Queue usage is critically high (>{$IBM.MQ.QUEUE.USAGE.CRIT:"{#QUEUE.NAME}"}%)'
+              opdata: 'Current: {ITEM.LASTVALUE1}%, Depth: {ITEM.VALUE2}/{ITEM.VALUE3}'
+              priority: HIGH
+              description: '队列使用率超过临界阈值'
+              manual_close: 'YES'
+              tags:
+                - tag: scope
+                  value: capacity
+            - uuid: ecd6542613344b0982b94f8c230da7f6
+              expression: 'last(/IBM MQ by Script/ibm.mq.queue.usage.percent[{#QMGR.NAME},{#QUEUE.NAME}])>{$IBM.MQ.QUEUE.USAGE.WARN:"{#QUEUE.NAME}"}'
+              name: 'Queue [{#QMGR.NAME}:{#QUEUE.NAME}]: Queue usage is high'
+              event_name: 'Queue [{#QMGR.NAME}:{#QUEUE.NAME}]: Queue usage is high (>{$IBM.MQ.QUEUE.USAGE.WARN:"{#QUEUE.NAME}"}%)'
+              opdata: 'Current: {ITEM.LASTVALUE1}%, Depth: {ITEM.VALUE2}/{ITEM.VALUE3}'
+              priority: WARNING
+              description: '队列使用率超过警告阈值'
+              manual_close: 'YES'
+              dependencies:
+                - name: 'Queue [{#QMGR.NAME}:{#QUEUE.NAME}]: Queue usage is critically high'
+                  expression: 'last(/IBM MQ by Script/ibm.mq.queue.usage.percent[{#QMGR.NAME},{#QUEUE.NAME}])>{$IBM.MQ.QUEUE.USAGE.CRIT:"{#QUEUE.NAME}"}'
+              tags:
+                - tag: scope
+                  value: capacity
+            - uuid: 6eea9ee7c56c40a89aece80900fd69e9
+              expression: 'last(/IBM MQ by Script/ibm.mq.queue.metric[{#QMGR.NAME},{#QUEUE.NAME},CURDEPTH])>0 and last(/IBM MQ by Script/ibm.mq.queue.metric[{#QMGR.NAME},{#QUEUE.NAME},OPPROCS])=0'
+              name: 'Queue [{#QMGR.NAME}:{#QUEUE.NAME}]: Messages stuck (no consumers)'
+              event_name: 'Queue [{#QMGR.NAME}:{#QUEUE.NAME}]: Messages stuck - no consumers detected'
+              opdata: 'Depth: {ITEM.VALUE1}, Consumers: {ITEM.VALUE2}'
+              priority: WARNING
+              description: '队列中有消息但没有消费者进程'
+              manual_close: 'YES'
+              tags:
+                - tag: scope
+                  value: performance
+            - uuid: facfc679b13046b7806713d456b8058b
+              expression: 'last(/IBM MQ by Script/ibm.mq.queue.status[{#QMGR.NAME},{#QUEUE.NAME}])=0'
+              name: 'Queue [{#QMGR.NAME}:{#QUEUE.NAME}]: Queue is disabled'
+              priority: WARNING
+              description: '队列被禁用（GET或PUT被禁用）'
+              manual_close: 'YES'
+              tags:
+                - tag: scope
+                  value: availability
+          graph_prototypes:
+            - uuid: 4e00280176494293ac5cc88c0e1ea8d2
+              name: 'Queue [{#QMGR.NAME}:{#QUEUE.NAME}]: Queue depth and capacity'
+              width: '600'
+              height: '300'
+              graph_items:
+                - drawtype: GRADIENT_LINE
+                  color: 199C0D
+                  item:
+                    host: 'IBM MQ by Script'
+                    key: 'ibm.mq.queue.metric[{#QMGR.NAME},{#QUEUE.NAME},CURDEPTH]'
+                - sortorder: '1'
+                  drawtype: BOLD_LINE
+                  color: F63100
+                  yaxisside: RIGHT
+                  item:
+                    host: 'IBM MQ by Script'
+                    key: 'ibm.mq.queue.metric[{#QMGR.NAME},{#QUEUE.NAME},MAXDEPTH]'
+            - uuid: a5be57d2cae847f4a8969ae04bdc1470
+              name: 'Queue [{#QMGR.NAME}:{#QUEUE.NAME}]: Queue usage percentage'
+              width: '600'
+              height: '300'
+              ymin_type_1: FIXED
+              ymax_type_1: FIXED
+              graph_items:
+                - drawtype: GRADIENT_LINE
+                  color: F63100
+                  item:
+                    host: 'IBM MQ by Script'
+                    key: 'ibm.mq.queue.usage.percent[{#QMGR.NAME},{#QUEUE.NAME}]'
+            - uuid: 741a8413d2d747e5be0fc345aeaa7272
+              name: 'Queue [{#QMGR.NAME}:{#QUEUE.NAME}]: Process activity'
+              width: '600'
+              height: '300'
+              graph_items:
+                - color: 199C0D
+                  item:
+                    host: 'IBM MQ by Script'
+                    key: 'ibm.mq.queue.metric[{#QMGR.NAME},{#QUEUE.NAME},IPPROCS]'
+                - sortorder: '1'
+                  color: F63100
+                  item:
+                    host: 'IBM MQ by Script'
+                    key: 'ibm.mq.queue.metric[{#QMGR.NAME},{#QUEUE.NAME},OPPROCS]'
+
+        - uuid: da670f411003448aad27820a69534d5b
+          name: 'IBM MQ Channel Discovery'
+          key: 'ibm.mq.channel.discovery[""]'
+          delay: 10m
+          lifetime: 30d
+          description: |
+            发现所有队列管理器的所有通道
+            返回宏：
+            - {#CHANNEL.NAME} - 通道名称
+            - {#QMGR.NAME} - 队列管理器名称
+            - {#CHANNEL.TYPE} - 通道类型
+            - {#CHANNEL.CONNAME} - 连接名
+          item_prototypes:
+            - uuid: cc03baf72c6b47b9a7e4e5764b0ade29
+              name: 'Channel [{#QMGR.NAME}:{#CHANNEL.NAME}]: Status'
+              key: 'ibm.mq.channel.status[{#QMGR.NAME},{#CHANNEL.NAME}]'
+              delay: 1m
+              history: 7d
+              trends: 90d
+              valuemap:
+                name: 'IBM MQ Channel Status'
+              description: '通道状态：1=RUNNING, 0=其他'
+              tags:
+                - tag: component
+                  value: channel
+                - tag: qmgr
+                  value: '{#QMGR.NAME}'
+                - tag: channel
+                  value: '{#CHANNEL.NAME}'
+                - tag: channel_type
+                  value: '{#CHANNEL.TYPE}'
+          trigger_prototypes:
+            - uuid: 2e3bdf3d374543c68ecafad748c66322
+              expression: 'last(/IBM MQ by Script/ibm.mq.channel.status[{#QMGR.NAME},{#CHANNEL.NAME}])=0 and "{#CHANNEL.TYPE}"="SVRCONN"'
+              name: 'Channel [{#QMGR.NAME}:{#CHANNEL.NAME}]: Server connection channel is not running'
+              priority: WARNING
+              description: '服务器连接通道未运行'
+              manual_close: 'YES'
+              tags:
+                - tag: scope
+                  value: availability
+
+      tags:
+        - tag: class
+          value: middleware
+        - tag: target
+          value: 'ibm-mq'
+      macros:
+        - macro: '{$IBM.MQ.QUEUE.USAGE.CRIT}'
+          value: '90'
+          description: '队列使用率临界阈值（百分比）'
+        - macro: '{$IBM.MQ.QUEUE.USAGE.WARN}'
+          value: '75'
+          description: '队列使用率警告阈值（百分比）'
+        - macro: '{$IBM.MQ.PORT}'
+          value: '1414'
+          description: 'IBM MQ 监听端口'
+      dashboards:
+        - uuid: 31cda33f743f4d1096d133b7eac5e47c
+          name: 'IBM MQ Overview'
+          pages:
+            - name: 'Queue Managers'
+              widgets:
+                - type: item
+                  width: '8'
+                  height: '4'
+                  fields:
+                    - type: INTEGER
+                      name: adv_conf
+                      value: '1'
+                    - type: STRING
+                      name: description
+                      value: 'IBM MQ 服务状态'
+                    - type: ITEM
+                      name: itemid
+                      value:
+                        host: 'IBM MQ by Script'
+                        key: 'net.tcp.service[tcp,,1414]'
+                    - type: INTEGER
+                      name: show
+                      value: '1'
+                    - type: INTEGER
+                      name: show
+                      value: '2'
+                    - type: STRING
+                      name: thresholds.color.0
+                      value: FF0000
+                    - type: STRING
+                      name: thresholds.color.1
+                      value: 4CAF50
+                    - type: STRING
+                      name: thresholds.threshold.0
+                      value: '0'
+                    - type: STRING
+                      name: thresholds.threshold.1
+                      value: '1'
+                - type: graphprototype
+                  'y': '4'
+                  width: '24'
+                  height: '5'
+                  fields:
+                    - type: INTEGER
+                      name: columns
+                      value: '2'
+                    - type: GRAPH_PROTOTYPE
+                      name: graphid
+                      value:
+                        host: 'IBM MQ by Script'
+                        name: 'Queue [{#QMGR.NAME}:{#QUEUE.NAME}]: Queue depth and capacity'
+            - name: Queues
+              widgets:
+                - type: graphprototype
+                  width: '24'
+                  height: '5'
+                  fields:
+                    - type: INTEGER
+                      name: columns
+                      value: '2'
+                    - type: GRAPH_PROTOTYPE
+                      name: graphid
+                      value:
+                        host: 'IBM MQ by Script'
+                        name: 'Queue [{#QMGR.NAME}:{#QUEUE.NAME}]: Queue usage percentage'
+                - type: graphprototype
+                  'y': '5'
+                  width: '24'
+                  height: '5'
+                  fields:
+                    - type: INTEGER
+                      name: columns
+                      value: '2'
+                    - type: GRAPH_PROTOTYPE
+                      name: graphid
+                      value:
+                        host: 'IBM MQ by Script'
+                        name: 'Queue [{#QMGR.NAME}:{#QUEUE.NAME}]: Process activity'
+      valuemaps:
+        - uuid: af6e7499a7f44bf2a7e5d34457398f1a
+          name: 'Service state'
+          mappings:
+            - value: '0'
+              newvalue: Down
+            - value: '1'
+              newvalue: Up
+        - uuid: 762c36466bd143bca6c0d99a5506bc30
+          name: 'IBM MQ QMgr Status'
+          mappings:
+            - value: '0'
+              newvalue: 'Not Running'
+            - value: '1'
+              newvalue: Running
+        - uuid: 3741fe4af8304f539156fe16c22eed0d
+          name: 'IBM MQ Queue Status'
+          mappings:
+            - value: '0'
+              newvalue: Disabled
+            - value: '1'
+              newvalue: Enabled
+        - uuid: 6b5d99d4a45843e8970e00c70ddfb39f
+          name: 'IBM MQ Channel Status'
+          mappings:
+            - value: '0'
+              newvalue: 'Not Running'
+            - value: '1'
+              newvalue: Running
